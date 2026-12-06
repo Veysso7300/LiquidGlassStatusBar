@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,3 +25,11 @@ jobs:
         with:
           name: LiquidGlassStatusBar-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK as release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk LiquidGlassStatusBar.apk
+          gh release create "build-${{ github.run_number }}" LiquidGlassStatusBar.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Debug-signed APK for the LSPosed module."
