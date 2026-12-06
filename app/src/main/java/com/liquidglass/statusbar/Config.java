@@ -7,46 +7,56 @@ public final class Config {
     public static final String MODULE_PKG = "com.liquidglass.statusbar";
     public static final String PREFS = "settings";
     public static final String ACTION_REFRESH = "com.liquidglass.statusbar.REFRESH";
+    public static final String ACTION_DUMP = "com.liquidglass.statusbar.DUMP";
+    public static final String ACTION_DUMP_RESULT = "com.liquidglass.statusbar.DUMP_RESULT";
 
     public static final String K_ENABLED = "enabled";
-    public static final String K_BLUR = "blur";
+    public static final String K_GLOSS = "gloss";
+    public static final String K_SPECULAR = "specular";
+    public static final String K_RIM = "rim";
+    public static final String K_DEPTH = "depth";
     public static final String K_TINT_ALPHA = "tintAlpha";
     public static final String K_TINT_COLOR = "tintColor";
-    public static final String K_HIGHLIGHT = "highlight";
-    public static final String K_EDGE = "edge";
-    public static final String K_SHEEN = "sheen";
+    public static final String K_FILTER = "windowFilter";
+
+    public static final String DEFAULT_FILTER = "shade,controlcenter,quicksettings";
 
     public boolean enabled = true;
-    /** Arka plan bulanıklığı yarıçapı (px), 0-200 */
-    public int blur = 60;
-    /** Cam rengi opaklığı, 0-100 */
-    public int tintAlpha = 18;
+    /** Üstten gelen ışık yansıması 0-100 */
+    public int gloss = 55;
+    /** Sol üst köşedeki parlak nokta 0-100 */
+    public int specular = 60;
+    /** Kenar ışık çizgisi 0-100 */
+    public int rim = 70;
+    /** Alt kısımda hafif koyulaşma (derinlik) 0-100 */
+    public int depth = 35;
+    /** Cam rengi opaklığı 0-100 */
+    public int tintAlpha = 0;
     public int tintColor = 0xFFFFFFFF;
-    /** Üstten ışık yansıması, 0-100 */
-    public int highlight = 60;
-    /** Kenar ışık çizgisi, 0-100 */
-    public int edge = 50;
-    /** Yavaşça kayan parlama animasyonu */
-    public boolean sheen = false;
+    /** Hangi pencerelere uygulanacağı: pencere başlığında geçen küçük harfli parçalar, virgülle. "*" = hepsi. */
+    public String windowFilter = DEFAULT_FILTER;
 
     public void load(SharedPreferences p) {
         enabled = p.getBoolean(K_ENABLED, true);
-        blur = clamp(p.getInt(K_BLUR, 60), 0, 200);
-        tintAlpha = clamp(p.getInt(K_TINT_ALPHA, 18), 0, 100);
+        gloss = clamp(p.getInt(K_GLOSS, 55), 0, 100);
+        specular = clamp(p.getInt(K_SPECULAR, 60), 0, 100);
+        rim = clamp(p.getInt(K_RIM, 70), 0, 100);
+        depth = clamp(p.getInt(K_DEPTH, 35), 0, 100);
+        tintAlpha = clamp(p.getInt(K_TINT_ALPHA, 0), 0, 100);
         tintColor = p.getInt(K_TINT_COLOR, 0xFFFFFFFF) | 0xFF000000;
-        highlight = clamp(p.getInt(K_HIGHLIGHT, 60), 0, 100);
-        edge = clamp(p.getInt(K_EDGE, 50), 0, 100);
-        sheen = p.getBoolean(K_SHEEN, false);
+        String f = p.getString(K_FILTER, DEFAULT_FILTER);
+        windowFilter = (f == null || f.trim().isEmpty()) ? DEFAULT_FILTER : f.trim();
     }
 
     public void copyFrom(Config o) {
         enabled = o.enabled;
-        blur = o.blur;
+        gloss = o.gloss;
+        specular = o.specular;
+        rim = o.rim;
+        depth = o.depth;
         tintAlpha = o.tintAlpha;
         tintColor = o.tintColor;
-        highlight = o.highlight;
-        edge = o.edge;
-        sheen = o.sheen;
+        windowFilter = o.windowFilter;
     }
 
     static int clamp(int v, int lo, int hi) {

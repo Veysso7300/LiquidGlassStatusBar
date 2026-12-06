@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Liquid Glass Status Bar</string>
-    <string name="xposed_desc">Durum çubuğuna ayarlanabilir liquid glass (buzlu cam) görünümü verir.</string>
+    <string name="app_name">Liquid Glass Panel</string>
+    <string name="xposed_desc">Hızlı ayar ve bildirim paneline ayarlanabilir liquid glass (cam) görünümü verir.</string>
 </resources>
