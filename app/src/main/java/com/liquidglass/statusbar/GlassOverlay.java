@@ -3,6 +3,7 @@ package com.liquidglass.statusbar;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
@@ -15,20 +16,25 @@ import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 
 import java.lang.ref.WeakReference;
 
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Bir görünümün ViewOverlay'ine eklenen cam katmanı. Görünümün kendi arka planına DOKUNMAZ,
- * sadece üstüne ışık yansıması, parlak nokta, kenar çizgisi ve hafif derinlik çizer.
- * Köşe yuvarlaklığı görünümün mevcut GradientDrawable arka planından okunur.
+ * Bir görünümün ViewOverlay'ine eklenen cam katmanı. Görünümün kendi arka planını DEĞİŞTİRMEZ;
+ * üstüne ışık yansıması, parlak nokta, renkli kenar ışığı ve derinlik çizer. İsteğe bağlı olarak
+ * sadece bu kartın arkasını bulandırır (BackgroundBlurDrawable).
  */
 public class GlassOverlay extends Drawable {
+    public enum Kind {TILE, SLIDER, MEDIA}
+
     private final Config cfg = new Config();
     private final WeakReference<View> hostRef;
+    private final Kind kind;
     private final float d;
+    private GradientDrawable shape;
 
     private final Paint tintP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glossP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,16 +47,26 @@ public class GlassOverlay extends Drawable {
     private boolean dirty = true;
     private int builtW = -1;
     private int builtH = -1;
-    private Drawable lastBg;
-    private float cachedRadius = -1f;
-    private boolean cachedOval;
 
-    public GlassOverlay(View host, Config c) {
-        hostRef = new WeakReference<>(host);
-        d = host.getResources().getDisplayMetrics().density;
+    private Object blurDrawable;
+    private Object blurRoot;
+    private String blurState = "kapali";
+
+    public String radiusSource = "-";
+    public float lastRadius = -1f;
+
+    public GlassOverlay(View host, Kind kind, GradientDrawable shape, Config c) {
+        this.hostRef = new WeakReference<>(host);
+        this.kind = kind;
+        this.shape = shape;
+        this.d = host.getResources().getDisplayMetrics().density;
         rimP.setStyle(Paint.Style.STROKE);
         rim2P.setStyle(Paint.Style.STROKE);
         cfg.copyFrom(c);
+    }
+
+    public void setShape(GradientDrawable s) {
+        if (s != null) shape = s;
     }
 
     public void applyConfig(Config c) {
@@ -59,7 +75,15 @@ public class GlassOverlay extends Drawable {
         invalidateSelf();
     }
 
-    // ---------- arka plandan şekil bulma ----------
+    public Kind getKind() {
+        return kind;
+    }
+
+    public String debugInfo() {
+        return "radius=" + Math.round(lastRadius / d) + "dp(" + radiusSource + ") blur=" + blurState;
+    }
+
+    // ---------- şekil bulma ----------
 
     public static GradientDrawable findGradient(Drawable dr, int depth) {
         if (dr == null || depth > 5) return null;
@@ -77,15 +101,32 @@ public class GlassOverlay extends Drawable {
         return null;
     }
 
-    private static boolean isOval(GradientDrawable g) {
-        try {
-            Object s = XposedHelpers.callMethod(g, "getShape");
-            if (s instanceof Integer) return ((Integer) s) == GradientDrawable.OVAL;
-        } catch (Throwable ignored) {
+    public static boolean containsDrawable(Drawable dr, Drawable target, int depth) {
+        if (dr == null || depth > 5) return false;
+        if (dr == target) return true;
+        if (dr instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) dr;
+            for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                if (containsDrawable(ld.getDrawable(i), target, depth + 1)) return true;
+            }
+            return false;
         }
+        if (dr instanceof DrawableContainer) return containsDrawable(dr.getCurrent(), target, depth + 1);
+        if (dr instanceof DrawableWrapper) {
+            return containsDrawable(((DrawableWrapper) dr).getDrawable(), target, depth + 1);
+        }
+        return false;
+    }
+
+    private static boolean isOval(GradientDrawable g) {
         try {
             Object st = XposedHelpers.getObjectField(g, "mGradientState");
             return XposedHelpers.getIntField(st, "mShape") == GradientDrawable.OVAL;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object s = XposedHelpers.callMethod(g, "getShape");
+            if (s instanceof Integer) return ((Integer) s) == GradientDrawable.OVAL;
         } catch (Throwable ignored) {
         }
         return false;
@@ -104,6 +145,19 @@ public class GlassOverlay extends Drawable {
         } catch (Throwable ignored) {
         }
         return 0f;
+    }
+
+    private static float outlineRadius(View v) {
+        try {
+            ViewOutlineProvider p = v.getOutlineProvider();
+            if (p == null) return -1f;
+            Outline o = new Outline();
+            p.getOutline(v, o);
+            Object r = XposedHelpers.callMethod(o, "getRadius");
+            if (r instanceof Float && ((Float) r) > 0) return (Float) r;
+        } catch (Throwable ignored) {
+        }
+        return -1f;
     }
 
     /** Dökümde okunabilir arka plan açıklaması. */
@@ -131,21 +185,49 @@ public class GlassOverlay extends Drawable {
         return n;
     }
 
-    // ---------- çizim ----------
-
-    private void resolveShape(View host) {
-        Drawable bg = host.getBackground();
-        if (bg == lastBg && cachedRadius >= 0) return;
-        lastBg = bg;
-        GradientDrawable g = findGradient(bg, 0);
-        if (g == null) {
-            cachedRadius = -1f;
-            cachedOval = false;
-            return;
+    private float resolveRadius(View host, int w, int h) {
+        float half = Math.min(w, h) / 2f;
+        if (shape != null) {
+            if (isOval(shape)) {
+                radiusSource = "shape-oval";
+                return half;
+            }
+            float r = cornerOf(shape);
+            if (r > 0) {
+                radiusSource = "shape";
+                return Math.min(r, half);
+            }
         }
-        cachedOval = isOval(g);
-        cachedRadius = cornerOf(g);
+        float o = outlineRadius(host);
+        if (o > 0) {
+            radiusSource = "outline";
+            return Math.min(o, half);
+        }
+        GradientDrawable g = findGradient(host.getBackground(), 0);
+        if (g != null) {
+            if (isOval(g)) {
+                radiusSource = "bg-oval";
+                return half;
+            }
+            float r = cornerOf(g);
+            if (r > 0) {
+                radiusSource = "bg";
+                return Math.min(r, half);
+            }
+        }
+        if (kind == Kind.SLIDER) {
+            radiusSource = "hap(varsayim)";
+            return half;
+        }
+        if (kind == Kind.MEDIA) {
+            radiusSource = "26dp(varsayim)";
+            return Math.min(26 * d, half);
+        }
+        radiusSource = "yok";
+        return -1f;
     }
+
+    // ---------- çizim ----------
 
     private void build(int w, int h) {
         int white = 0x00FFFFFF;
@@ -171,53 +253,87 @@ public class GlassOverlay extends Drawable {
                 new int[]{(rA << 24) | white, ((rA / 6) << 24) | white,
                         ((rA / 8) << 24) | white, ((rA * 3 / 5) << 24) | white},
                 new float[]{0f, 0.35f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-        rim2P.setStrokeWidth(Math.max(1f, 0.9f * d));
+
+        // renkli kenar ışığı (kırılma hissi): sol üst camgöbeği, sağ alt pembe
+        int cA = Math.round(255f * 0.7f * cfg.chroma / 100f);
+        rim2P.setStrokeWidth(Math.max(1f, 1.6f * d));
         rim2P.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{((rA / 4) << 24) | white, 0x00FFFFFF, 0x00FFFFFF, ((rA / 5) << 24) | white},
-                new float[]{0f, 0.35f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{(cA << 24) | 0x0080D8FF, 0x0080D8FF, 0x00FF9AE0, (cA << 24) | 0x00FF9AE0},
+                new float[]{0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP));
 
         builtW = w;
         builtH = h;
         dirty = false;
     }
 
+    private void drawBlur(Canvas c, View host, int w, int h, float r) {
+        if (!cfg.blur || cfg.blurRadius <= 0) {
+            blurState = "kapali";
+            return;
+        }
+        try {
+            Object root = XposedHelpers.callMethod(host, "getViewRootImpl");
+            if (root == null) {
+                blurState = "root-yok";
+                return;
+            }
+            if (blurDrawable == null || blurRoot != root) {
+                blurDrawable = XposedHelpers.callMethod(root, "createBackgroundBlurDrawable");
+                blurRoot = root;
+            }
+            if (blurDrawable == null) {
+                blurState = "olusmadi";
+                return;
+            }
+            XposedHelpers.callMethod(blurDrawable, "setBlurRadius", cfg.blurRadius);
+            XposedHelpers.callMethod(blurDrawable, "setCornerRadius", r);
+            Drawable bd = (Drawable) blurDrawable;
+            bd.setBounds(0, 0, w, h);
+            bd.draw(c);
+            blurState = "acik";
+        } catch (Throwable t) {
+            blurState = "hata:" + t.getClass().getSimpleName();
+            blurDrawable = null;
+        }
+    }
+
     @Override
     public void draw(Canvas c) {
         try {
-            if (!cfg.enabled) return;
             View host = hostRef.get();
             if (host == null) return;
             Rect b = getBounds();
             int w = b.width();
             int h = b.height();
-            if (w < 28 * d || h < 28 * d) return;
-            if (h > host.getResources().getDisplayMetrics().heightPixels * 0.5f) return;
+            if (w < 20 * d || h < 20 * d) return;
+            if (h > host.getResources().getDisplayMetrics().heightPixels * 0.8f) return;
 
-            resolveShape(host);
-            if (cachedRadius < 0) return;
-            boolean square = Math.abs(w - h) < 3 && cachedRadius <= 0f;
-            float r = (cachedOval || square) ? Math.min(w, h) / 2f : cachedRadius;
-            if (!cachedOval && !square && r < 8 * d) return; // keskin köşeli şeyleri camlaştırma
-            r = Math.min(r, Math.min(w, h) / 2f);
+            float r = resolveRadius(host, w, h);
+            lastRadius = r;
+            if (r < 0) return;
 
             if (dirty || builtW != w || builtH != h) build(w, h);
 
             int sv = c.save();
             c.translate(b.left, b.top);
+            drawBlur(c, host, w, h, r);
             rf.set(0, 0, w, h);
             if (cfg.tintAlpha > 0) c.drawRoundRect(rf, r, r, tintP);
             if (cfg.depth > 0) c.drawRoundRect(rf, r, r, depthP);
             if (cfg.gloss > 0) c.drawRoundRect(rf, r, r, glossP);
             if (cfg.specular > 0) c.drawRoundRect(rf, r, r, specP);
+            if (cfg.chroma > 0) {
+                float sw = rim2P.getStrokeWidth();
+                float inset = Math.max(1f, 1.2f * d) + sw / 2f;
+                rf.set(inset, inset, w - inset, h - inset);
+                float rr = Math.max(0f, r - inset);
+                c.drawRoundRect(rf, rr, rr, rim2P);
+            }
             if (cfg.rim > 0) {
                 float sw = rimP.getStrokeWidth();
                 rf.set(sw / 2f, sw / 2f, w - sw / 2f, h - sw / 2f);
                 float rr = Math.max(0f, r - sw / 2f);
                 c.drawRoundRect(rf, rr, rr, rimP);
-                float inset = sw * 1.8f;
-                rf.set(inset, inset, w - inset, h - inset);
-                float r2 = Math.max(0f, r - inset);
-                c.drawRoundRect(rf, r2, r2, rim2P);
             }
             c.restoreToCount(sv);
         } catch (Throwable ignored) {

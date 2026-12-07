@@ -11,52 +11,69 @@ public final class Config {
     public static final String ACTION_DUMP_RESULT = "com.liquidglass.statusbar.DUMP_RESULT";
 
     public static final String K_ENABLED = "enabled";
+    public static final String K_TILES = "tiles";
+    public static final String K_SLIDERS = "sliders";
+    public static final String K_MEDIA = "media";
     public static final String K_GLOSS = "gloss";
     public static final String K_SPECULAR = "specular";
     public static final String K_RIM = "rim";
+    public static final String K_CHROMA = "chroma";
     public static final String K_DEPTH = "depth";
+    public static final String K_TILE_ALPHA = "tileAlpha";
     public static final String K_TINT_ALPHA = "tintAlpha";
     public static final String K_TINT_COLOR = "tintColor";
-    public static final String K_FILTER = "windowFilter";
-
-    public static final String DEFAULT_FILTER = "shade,controlcenter,quicksettings";
+    public static final String K_BLUR = "blur";
+    public static final String K_BLUR_RADIUS = "blurRadius";
 
     public boolean enabled = true;
-    /** Üstten gelen ışık yansıması 0-100 */
+    public boolean tiles = true;
+    public boolean sliders = true;
+    public boolean media = true;
     public int gloss = 55;
-    /** Sol üst köşedeki parlak nokta 0-100 */
     public int specular = 60;
-    /** Kenar ışık çizgisi 0-100 */
     public int rim = 70;
-    /** Alt kısımda hafif koyulaşma (derinlik) 0-100 */
+    public int chroma = 40;
     public int depth = 35;
-    /** Cam rengi opaklığı 0-100 */
+    /** Tuş arka planının kendi saydamlığı, 100 = değişmez */
+    public int tileAlpha = 85;
     public int tintAlpha = 0;
     public int tintColor = 0xFFFFFFFF;
-    /** Hangi pencerelere uygulanacağı: pencere başlığında geçen küçük harfli parçalar, virgülle. "*" = hepsi. */
-    public String windowFilter = DEFAULT_FILTER;
+    /** Her kartın arkasını ayrı ayrı bulandır (varsayılan kapalı) */
+    public boolean blur = false;
+    public int blurRadius = 30;
 
     public void load(SharedPreferences p) {
         enabled = p.getBoolean(K_ENABLED, true);
+        tiles = p.getBoolean(K_TILES, true);
+        sliders = p.getBoolean(K_SLIDERS, true);
+        media = p.getBoolean(K_MEDIA, true);
         gloss = clamp(p.getInt(K_GLOSS, 55), 0, 100);
         specular = clamp(p.getInt(K_SPECULAR, 60), 0, 100);
         rim = clamp(p.getInt(K_RIM, 70), 0, 100);
+        chroma = clamp(p.getInt(K_CHROMA, 40), 0, 100);
         depth = clamp(p.getInt(K_DEPTH, 35), 0, 100);
+        tileAlpha = clamp(p.getInt(K_TILE_ALPHA, 85), 10, 100);
         tintAlpha = clamp(p.getInt(K_TINT_ALPHA, 0), 0, 100);
         tintColor = p.getInt(K_TINT_COLOR, 0xFFFFFFFF) | 0xFF000000;
-        String f = p.getString(K_FILTER, DEFAULT_FILTER);
-        windowFilter = (f == null || f.trim().isEmpty()) ? DEFAULT_FILTER : f.trim();
+        blur = p.getBoolean(K_BLUR, false);
+        blurRadius = clamp(p.getInt(K_BLUR_RADIUS, 30), 0, 100);
     }
 
     public void copyFrom(Config o) {
         enabled = o.enabled;
+        tiles = o.tiles;
+        sliders = o.sliders;
+        media = o.media;
         gloss = o.gloss;
         specular = o.specular;
         rim = o.rim;
+        chroma = o.chroma;
         depth = o.depth;
+        tileAlpha = o.tileAlpha;
         tintAlpha = o.tintAlpha;
         tintColor = o.tintColor;
-        windowFilter = o.windowFilter;
+        blur = o.blur;
+        blurRadius = o.blurRadius;
     }
 
     static int clamp(int v, int lo, int hi) {

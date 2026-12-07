@@ -32,7 +32,6 @@ public class SettingsActivity extends Activity {
     private final Runnable notifyRunnable = () ->
             sendBroadcast(new Intent(Config.ACTION_REFRESH).setPackage("com.android.systemui"));
     private EditText hexEdit;
-    private EditText filterEdit;
     private boolean dumpReceiverOn;
 
     private final BroadcastReceiver dumpReceiver = new BroadcastReceiver() {
@@ -83,7 +82,7 @@ public class SettingsActivity extends Activity {
         TextView info = new TextView(this);
         info.setText("LSPosed > Modüller > bu modülü etkinleştir > kapsam: yalnızca Sistem Arayüzü "
                 + "(com.android.systemui). Sonra aşağıdan SystemUI'yı yeniden başlat. "
-                + "Cam efekti hızlı ayar / bildirim panelindeki yuvarlak köşeli kartlara ve tuşlara "
+                + "Cam efekti RedMagic kontrol merkezindeki tuşlara, kaydırıcılara ve medya kartına "
                 + "eklenir; mevcut renkleri bozmaz. Ayarlar anında uygulanır.");
         info.setPadding(0, dp(8), 0, dp(12));
         root.addView(info);
@@ -97,11 +96,20 @@ public class SettingsActivity extends Activity {
         });
         root.addView(enabled);
 
-        seek(root, "Üst ışık yansıması", Config.K_GLOSS, 55);
-        seek(root, "Parlak nokta (sol üst)", Config.K_SPECULAR, 60);
-        seek(root, "Kenar ışık çizgisi", Config.K_RIM, 70);
-        seek(root, "Alt derinlik (koyulaşma)", Config.K_DEPTH, 35);
-        seek(root, "Cam rengi yoğunluğu", Config.K_TINT_ALPHA, 0);
+        toggle(root, "Tuşlara uygula", Config.K_TILES, true);
+        toggle(root, "Parlaklık / ses kaydırıcılarına uygula", Config.K_SLIDERS, true);
+        toggle(root, "Medya kartına uygula", Config.K_MEDIA, true);
+
+        seek(root, "Tuş arka planı opaklığı (düşük = daha saydam)", Config.K_TILE_ALPHA, 85, 10);
+        seek(root, "Üst ışık yansıması", Config.K_GLOSS, 55, 0);
+        seek(root, "Parlak nokta (sol üst)", Config.K_SPECULAR, 60, 0);
+        seek(root, "Kenar ışık çizgisi", Config.K_RIM, 70, 0);
+        seek(root, "Renkli kenar ışığı (kırılma)", Config.K_CHROMA, 40, 0);
+        seek(root, "Alt derinlik (koyulaşma)", Config.K_DEPTH, 35, 0);
+        seek(root, "Cam rengi yoğunluğu", Config.K_TINT_ALPHA, 0, 0);
+
+        toggle(root, "Her kartın arkasını bulanıklaştır (deneysel, kapalı başlar)", Config.K_BLUR, false);
+        seek(root, "Kart arkası bulanıklık yarıçapı", Config.K_BLUR_RADIUS, 30, 0);
 
         label(root, "Cam rengi (hex)");
         hexEdit = new EditText(this);
@@ -121,20 +129,6 @@ public class SettingsActivity extends Activity {
             }
         });
         root.addView(applyColor);
-
-        label(root, "Hedef pencere filtresi (gelişmiş)");
-        filterEdit = new EditText(this);
-        filterEdit.setSingleLine();
-        filterEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        filterEdit.setText(sp.getString(Config.K_FILTER, Config.DEFAULT_FILTER));
-        root.addView(filterEdit);
-        Button applyFilter = new Button(this);
-        applyFilter.setText("Filtreyi uygula");
-        applyFilter.setOnClickListener(v -> {
-            sp.edit().putString(Config.K_FILTER, filterEdit.getText().toString().trim()).apply();
-            scheduleNotify();
-        });
-        root.addView(applyFilter);
 
         Button restart = new Button(this);
         restart.setText("SystemUI'yı yeniden başlat (root izni ister)");
@@ -189,6 +183,18 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    private void toggle(LinearLayout parent, String text, final String key, boolean def) {
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setChecked(sp.getBoolean(key, def));
+        sw.setPadding(0, dp(8), 0, dp(8));
+        sw.setOnCheckedChangeListener((v, on) -> {
+            sp.edit().putBoolean(key, on).apply();
+            scheduleNotify();
+        });
+        parent.addView(sw);
+    }
+
     private void label(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -196,10 +202,10 @@ public class SettingsActivity extends Activity {
         parent.addView(tv);
     }
 
-    private void seek(LinearLayout parent, final String label, final String key, int def) {
+    private void seek(LinearLayout parent, final String label, final String key, int def, final int min) {
         final TextView tv = new TextView(this);
         int v = sp.getInt(key, def);
-        tv.setText(label + ": " + v + " %");
+        tv.setText(label + ": " + v);
         tv.setPadding(0, dp(12), 0, 0);
         SeekBar sb = new SeekBar(this);
         sb.setMax(100);
@@ -207,9 +213,9 @@ public class SettingsActivity extends Activity {
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                tv.setText(label + ": " + p + " %");
+                tv.setText(label + ": " + p);
                 if (fromUser) {
-                    sp.edit().putInt(key, p).apply();
+                    sp.edit().putInt(key, Math.max(min, p)).apply();
                     scheduleNotify();
                 }
             }
